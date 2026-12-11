@@ -27,7 +27,7 @@ concurrency:
 jobs:
   focused-regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       PYTHONUTF8: '1'
       PYTHONIOENCODING: utf-8
@@ -49,3 +49,18 @@ jobs:
         run: python -m unittest discover -s skills/ppt-master/scripts/tests -p 'test_ppstudio_*.py' -v
       - name: Native export guards
         run: python -m unittest discover -s skills/ppt-master/scripts/tests -p test_native_export_guards.py -v
+
+      - name: Install secondary preview renderer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libreoffice-impress poppler-utils fonts-liberation2 fonts-crosextra-carlito
+      - name: Generate and audit three design showcases
+        run: python tools/vi/ppstudio_showcase.py --output ppstudio-showcase --preview
+      - name: Publish synthetic visual evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ppstudio-showcase
+          path: ppstudio-showcase/
+          if-no-files-found: ignore
+          retention-days: 7
