@@ -23,6 +23,7 @@ from svg_quality.checker import SVGQualityChecker
 from svg_to_pptx.pptx_package.builder import create_pptx_with_native_svg
 from text_measure import wrap_text
 from ppstudio_pptx_layout import audit_layout
+from ppstudio_render_audit import audit_rendered_text
 from kiem_co_chu import kiem_trang
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
@@ -268,8 +269,9 @@ def native_text(shapes):
 def render_preview(pptx, output):
     """Secondary LibreOffice evidence, not native PowerPoint acceptance."""
     soffice, raster = shutil.which("soffice"), shutil.which("pdftoppm")
-    if not soffice or not raster:
-        raise RuntimeError("LibreOffice Impress and pdftoppm required for preview")
+    extractor = shutil.which("pdftotext")
+    if not soffice or not raster or not extractor:
+        raise RuntimeError("LibreOffice Impress and Poppler required for preview")
     output.mkdir()
     with tempfile.TemporaryDirectory(prefix="ppstudio-preview-") as tmp:
         tmp = Path(tmp)
@@ -279,6 +281,12 @@ def render_preview(pptx, output):
         pdf = tmp / (pptx.stem+".pdf")
         if not pdf.is_file() or not pdf.stat().st_size:
             raise RuntimeError("No preview PDF")
+        # Extract text from the same PDF used for rasterization.
+        bbox = tmp / "render-text.html"
+        subprocess.run([extractor, "-bbox-layout", str(pdf), str(bbox)],
+                       check=True, timeout=120)
+        text_report = audit_rendered_text(bbox, EXPECTED, expected_page_pt=(960, 540))
+        text_report["pdf_sha256"] = hashlib.sha256(pdf.read_bytes()).hexdigest()
         subprocess.run([raster, "-r", "96", "-png", str(pdf), str(output/"slide")],
                        check=True, timeout=120)
     from PIL import Image
@@ -292,7 +300,7 @@ def render_preview(pptx, output):
                 raise RuntimeError("Preview geometry mismatch")
             if all(a==b for a,b in im.convert("RGB").getextrema()):
                 raise RuntimeError("Uniform blank preview")
-    return [x.name for x in images]
+    return [x.name for x in images], text_report
 
 
 def review_evidence(svg_files, preview_dir, preview_names, pptx_sha256):
@@ -351,15 +359,27 @@ def build_profile(profile_id, output, preview=False):
         for slide,expected in zip(deck.slides,EXPECTED))
     report["profile"] = profile_id
     report["preview_engine"] = "libreoffice-secondary" if preview else None
-    report["preview_files"] = render_preview(out, work/"preview") if preview else []
+    report["preview_files"] = []
     if preview:
+        report["preview_files"], rendered = render_preview(out, work/"preview")
+        rendered["pptx_sha256"] = report["sha256"]
+        report["render_text_audit"] = rendered
+        render_report = work/"render-text-audit.json"
+        render_report.write_text(json.dumps(rendered, indent=2), encoding="utf-8")
         evidence = review_evidence(svg_files, work/"preview",
                                    report["preview_files"], report["sha256"])
+        evidence["render_text_audit"] = {
+            "path": render_report.name,
+            "sha256": hashlib.sha256(render_report.read_bytes()).hexdigest(),
+            "status": rendered["status"],
+        }
         (work/"visual-evidence.json").write_text(
             json.dumps(evidence, indent=2), encoding="utf-8")
     (work/"report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     if report["status"]!="STATIC_CLEAR" or not report["native_content_preserved"]:
         raise RuntimeError(f"{profile_id}: layout or native content check failed: {report}")
+    if preview and report["render_text_audit"]["status"] != "RENDER_TEXT_CLEAR":
+        raise RuntimeError(f"{profile_id}: rendered text needs review: {report['render_text_audit']}")
     return report
 
 
