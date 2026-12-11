@@ -169,14 +169,19 @@ class TextMeasureTests(unittest.TestCase):
         for weight in ('400', 'bold'):
             with self.subTest(weight=weight):
                 crude = estimate_text_cluster_widths(text, 20, weight)
+                # Canonically equivalent e + acute now uses the exact é
+                # metric. Non-Vietnamese clusters retain the previous fallback.
+                expected = estimate_text_cluster_widths(
+                    'é', 20, weight, font_family='Arial',
+                ) + crude[1:]
                 self.assertEqual(
                     estimate_text_cluster_widths(text, 20, weight, font_family='Arial'),
-                    crude,
+                    expected,
                 )
                 self.assertAlmostEqual(
                     measure_text(text, size=20, family='Arial', weight=weight,
                                  letter_spacing=2, include_headroom=False),
-                    sum(crude) + 2 * (len(crude) - 1),
+                    sum(expected) + 2 * (len(expected) - 1),
                 )
 
     def test_arial_black_keeps_wide_family_factor(self) -> None:

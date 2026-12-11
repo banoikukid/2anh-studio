@@ -3635,6 +3635,56 @@ def get_font_advances(
     return entry['advances'] if entry is not None else None
 
 
+# Vietnamese uses both precomposed letters and canonically equivalent
+# combining sequences. The bundled tables predate most extended Vietnamese
+# glyphs; use exact entries when present, otherwise a conservative estimate
+# from the related measured Latin letters. These proxies are not measurements
+# of the missing glyph or a substitute for rendered PowerPoint verification.
+_VIETNAMESE_ADVANCE_GROUPS: dict[str, str] = {}
+for _group in (
+    'aàáảãạăằắẳẵặâầấẩẫậ',
+    'eèéẻẽẹêềếểễệ',
+    'iìíỉĩị',
+    'oòóỏõọôồốổỗộơờớởỡợ',
+    'uùúủũụưừứửữự',
+    'yỳýỷỹỵ',
+    'dđ',
+):
+    for _family_group in (_group, _group.upper()):
+        for _letter in _family_group[1:]:
+            _VIETNAMESE_ADVANCE_GROUPS[_letter] = _family_group
+
+
+def _vietnamese_cluster_width(
+    cluster: str,
+    font_size: float,
+    advances: dict[str, float] | None,
+    bold: bool,
+) -> float | None:
+    """Measure only a Vietnamese letter; do not modify the emitted text."""
+    canonical = unicodedata.normalize('NFC', cluster)
+    related = _VIETNAMESE_ADVANCE_GROUPS.get(canonical)
+    if related is None:
+        return None
+    if advances is not None and canonical in advances:
+        return advances[canonical] * font_size
+
+    # NFC and NFD must get the same fallback. Keep the old crude estimate
+    # as a floor, including for unknown faces such as Segoe UI.
+    decomposed = unicodedata.normalize('NFD', canonical)
+    crude = max(
+        _estimate_grapheme_width(canonical, font_size),
+        _estimate_grapheme_width(decomposed, font_size),
+    ) * (1.05 if bold else 1.0)
+    if advances is None:
+        return crude
+    measured_related = max(
+        (advances[ch] for ch in related if ch in advances),
+        default=0.0,
+    ) * font_size
+    return max(crude, measured_related)
+
+
 def estimate_text_cluster_widths(
     text: str,
     font_size: float,
@@ -3648,6 +3698,12 @@ def estimate_text_cluster_widths(
     bold = font_weight in ('bold', '600', '700', '800', '900')
     widths = []
     for cluster in split_project_text_clusters(text):
+        vietnamese_width = _vietnamese_cluster_width(
+            cluster, font_size, advances, bold,
+        )
+        if vietnamese_width is not None:
+            widths.append(vietnamese_width)
+            continue
         cjk = any(is_cjk_char(ch) for ch in cluster)
         if advances is not None and not cjk and all(
             ch in advances and not _is_emoji_base(ch) and not _is_grapheme_extend(ch)
