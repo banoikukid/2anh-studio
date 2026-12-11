@@ -70,6 +70,18 @@ class IllustrationTests(unittest.TestCase):
                 self.assertTrue(x+w<=a or a+c<=x or y+h<=b or b+d<=y,
                                 "Illustration overlaps a reserved text zone")
 
+    def test_botanical_title_reserves_full_native_frame(self):
+        root=ET.fromstring(sample.botanical())
+        title=next(g for g in root.findall(sample.S+"g")
+                   if g.get("data-pptx-bounds")=="72 133 610 270")
+        lines=title.findall(sample.S+"text")
+        self.assertEqual(len(lines),3)
+        self.assertEqual(" ".join(line.text for line in lines),sample.EXPECTED[0][1])
+        for i,line in enumerate(lines):
+            self.assertEqual(line.get("font-family"),"Georgia")
+            self.assertEqual(line.get("font-size"),"64")
+            self.assertEqual(line.get("data-pptx-frame"),f"72 {133+i*87} 610 87")
+
     def test_real_native_export_and_raster_negative(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -88,6 +100,24 @@ class IllustrationTests(unittest.TestCase):
             original = root / sample.DECK / (sample.DECK+".pptx")
             self.assertEqual(proof["pptx_sha256"],
                              hashlib.sha256(original.read_bytes()).hexdigest())
+            # The former renderer guessed individual frame widths; verify
+            # the actual native XML uses the entire reserved column and
+            # fixed frames, not just metadata that the exporter ignored.
+            with ZipFile(original) as src:
+                xml=ET.fromstring(src.read("ppt/slides/slide1.xml"))
+                title_shapes=[]
+                for shape in xml.findall(".//"+sample.P+"sp"):
+                    text=" ".join(n.text or "" for n in shape.findall(".//"+sample.A+"t"))
+                    if text in ("Thực vật tạo ra","thức ăn như thế","nào?"):
+                        title_shapes.append(shape)
+                self.assertEqual(len(title_shapes),3)
+                for shape in title_shapes:
+                    ext=shape.find(sample.P+"spPr/"+sample.A+"xfrm/"+sample.A+"ext")
+                    body=shape.find(sample.P+"txBody/"+sample.A+"bodyPr")
+                    self.assertEqual(int(ext.get("cx")),610*9525)
+                    self.assertEqual(int(ext.get("cy")),87*9525)
+                    self.assertEqual(body.get("wrap"),"none")
+                    self.assertIsNotNone(body.find(sample.A+"noAutofit"))
             # Mutate a copy of the real native package to add a picture
             # marker. The scoped XML audit must reject it, never approve
             # raster substitution merely because a vector group still exists.

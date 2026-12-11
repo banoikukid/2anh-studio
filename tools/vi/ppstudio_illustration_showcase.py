@@ -64,7 +64,16 @@ def botanical():
     p=_paper()
     copy=EXPECTED[0]
     p.block(copy[0],72,60,610,54,"label","accent",True)
+    # Render failure 48780242329: the ordinary Georgia title frames were
+    # estimated at 492/509px instead of using the reserved 610px column.
+    # LibreOffice rewrapped two lines and collided with their successors.
+    # Reuse the exporter's explicit native text frame contract. Keep the
+    # editorial font, font size, copy and baseline grid unchanged.
     p.block(copy[1],72,133,610,270,"cover")
+    title=p.root[-1]
+    for line in title.findall(S+"text"):
+        top=int(line.get("y"))-64
+        line.set("data-pptx-frame",f"72 {top} 610 87")
     panel=p.panel(72,428,610,212)
     p.block(copy[2],96,447,562,55,"label","accent",True,panel)
     p.block(copy[3],96,508,562,60,parent=panel)
