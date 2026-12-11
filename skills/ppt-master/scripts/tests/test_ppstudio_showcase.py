@@ -1,4 +1,5 @@
 """Deterministic showcase fixture checks."""
+import hashlib
 import sys
 import tempfile
 import unittest
@@ -56,6 +57,28 @@ class ShowcaseTests(unittest.TestCase):
                         self.assertEqual(result["errors"], [], result)
                         _, errors, _ = showcase.kiem_trang(path, 24., 28.)
                         self.assertEqual(errors, [])
+
+    def test_visual_evidence_binds_exact_page_bytes_without_accepting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "01.svg"
+            source.write_text(showcase.pages("modern-soft")[0], encoding="utf-8")
+            preview = root / "slide-1.png"
+            # This unit test checks binding only; build_profile validates PNG
+            # format, dimensions and page count via the actual renderer.
+            preview.write_bytes(b"first")
+            receipt = showcase.review_evidence([source], root, [preview.name], "a"*64)
+            self.assertFalse(receipt["visual_acceptance"])
+            self.assertEqual(receipt["status"], "PENDING_VISUAL_REVIEW")
+            self.assertEqual(receipt["pages"][0]["source_sha256"],
+                             hashlib.sha256(source.read_bytes()).hexdigest())
+            self.assertEqual(receipt["pages"][0]["preview_sha256"],
+                             hashlib.sha256(b"first").hexdigest())
+            preview.write_bytes(b"changed")
+            self.assertNotEqual(receipt, showcase.review_evidence(
+                [source], root, [preview.name], "a"*64))
+            with self.assertRaises(ValueError):
+                showcase.review_evidence([source], root, [], "a"*64)
 
     def test_impossible_budget_is_rejected_not_shrunk(self):
         page = showcase.Page(showcase.contract("modern-soft"), "content")

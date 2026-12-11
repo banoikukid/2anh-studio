@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -81,9 +82,21 @@ class Page:
     def circle(self, x, y, r, fill):
         el(self.root, "circle", cx=x, cy=y, r=r, fill=self.p[fill])
 
-    def rule(self, x1, y1, x2, y2, color="accent", width=2):
-        el(self.root, "line", x1=x1, y1=y1, x2=x2, y2=y2,
+    def rule(self, x1, y1, x2, y2, color="accent", width=2, parent=None):
+        el(self.root if parent is None else parent, "line",
+           x1=x1, y1=y1, x2=x2, y2=y2,
            stroke=self.p[color], **{"stroke-width": width})
+
+    def document_motif(self, x, y, w, h, parent=None):
+        # Original native vector illustration: a draft with a checked line.
+        # No new copy, fabricated data, image dependencies or font glyphs.
+        self.rect(x, y, w, h, "background", 12, parent)
+        self.rect(x+18, y+17, w-36, 9, "accent", 3, parent)
+        for j, frac in enumerate((.74, .58, .68)):
+            self.rect(x+18, y+44+22*j, (w-36)*frac, 6, "muted", 3, parent)
+        cy = y+h-26
+        self.rule(x+w-42, cy-2, x+w-32, cy+7, width=4, parent=parent)
+        self.rule(x+w-32, cy+7, x+w-15, cy-12, width=4, parent=parent)
 
     def block(self, text, x, y, w, h, role="body", color="ink",
               bold=False, parent=None):
@@ -120,19 +133,24 @@ def cover(d):
     p = Page(d, "cover")
     if d["id"] == "executive-editorial":
         p.rule(72, 98, 72, 610, width=4)
-        p.rect(1000, 96, 208, 504, "surface")
-        p.rect(1000, 96, 14, 504, "accent")
+        # Visual review of a3c0922: the original vertical empty panel did
+        # not communicate anything. A document motif relates to office work.
+        p.rect(970, 140, 238, 402, "surface", 4)
+        p.document_motif(994, 213, 190, 246)
         p.block("PPSTUDIO / DEMO", 106, 100, 700, 55, "label", "accent", True)
         p.block(TITLE, 106, 190, 820, 252, "cover", bold=True)
         p.block(SUBTITLE, 106, 465, 820, 140, color="muted")
     elif d["id"] == "learning-story":
         p.rect(72, 84, 1136, 520, "surface", 28)
         p.block("PPSTUDIO / DEMO", 120, 116, 900, 55, "label", "accent", True)
-        p.block(TITLE, 120, 206, 1000, 240, "cover", bold=True)
-        p.block(SUBTITLE, 120, 470, 1000, 110, color="muted")
-        p.rule(120, 630, 1156, 630, width=2)
-        for x in (1020, 1082, 1144):
-            p.circle(x, 630, 13, "accent")
+        # Bring the subtitle into the reading block. The lower journey
+        # graphic conveys the three successive office activities without
+        # adding or repeating any of the slide's text.
+        p.block(TITLE, 120, 190, 1000, 156, "cover", bold=True)
+        p.block(SUBTITLE, 120, 351, 1000, 100, color="muted")
+        p.rule(170, 526, 1110, 526, width=3)
+        for i, x in enumerate((170, 640, 1110)):
+            p.circle(x, 526, 24 if i == 2 else 16, "accent")
     else:
         p.block("PPSTUDIO / DEMO", 72, 90, 650, 60, "label", "accent", True)
         p.block(TITLE, 72, 188, 690, 285, "cover", bold=True)
@@ -153,10 +171,14 @@ def applications(d):
         slots = ((72, 205, 504, 420), (616, 205, 592, 197), (616, 428, 592, 197))
         for i, ((label, desc), (x, y, w, h)) in enumerate(zip(STEPS, slots)):
             card = p.panel(x, y, w, h)
-            p.block(label, x+32, y+(60 if i == 0 else 16), w-64, 72,
+            p.block(label, x+32, y+(38 if i == 0 else 16), w-64, 72,
                     "body", "accent", True, card)
-            p.block(desc, x+32, y+(167 if i == 0 else 84), w-64,
-                    195 if i == 0 else 110, parent=card)
+            p.block(desc, x+32, y+(112 if i == 0 else 84), w-64,
+                    105 if i == 0 else 110, parent=card)
+            if i == 0:
+                # Fill the useful lower region of the asymmetric hero card
+                # with an editable drafting illustration, not another label.
+                p.document_motif(x+32, y+239, w-64, 151, card)
     else:
         learning = d["id"] == "learning-story"
         if learning:
@@ -273,6 +295,32 @@ def render_preview(pptx, output):
     return [x.name for x in images]
 
 
+def review_evidence(svg_files, preview_dir, preview_names, pptx_sha256):
+    """Bind pending visual review to the exact SVG/PPTX/PNG bytes."""
+    rubric = SKILL / "references" / "visual-review.md"
+    def digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    if len(svg_files) != len(preview_names):
+        raise ValueError("Review evidence page count mismatch")
+    return {
+        "schema": "ppstudio.visual-evidence.v1",
+        "status": "PENDING_VISUAL_REVIEW",
+        "renderer": "libreoffice-secondary",
+        "pptx_sha256": pptx_sha256,
+        "rubric": "references/visual-review.md",
+        "rubric_sha256": digest(rubric),
+        "pages": [{
+            "slide": i,
+            "source": f"svg_output/{svg.name}",
+            "source_sha256": digest(svg),
+            "preview": f"preview/{name}",
+            "preview_sha256": digest(preview_dir / name),
+            "page_role": ET.parse(svg).getroot().get("data-pptx-page-role"),
+        } for i, (svg, name) in enumerate(zip(svg_files, preview_names), 1)],
+        "visual_acceptance": False,
+    }
+
+
 def build_profile(profile_id, output, preview=False):
     require_skill_integrity()
     work = Path(output) / profile_id
@@ -304,6 +352,11 @@ def build_profile(profile_id, output, preview=False):
     report["profile"] = profile_id
     report["preview_engine"] = "libreoffice-secondary" if preview else None
     report["preview_files"] = render_preview(out, work/"preview") if preview else []
+    if preview:
+        evidence = review_evidence(svg_files, work/"preview",
+                                   report["preview_files"], report["sha256"])
+        (work/"visual-evidence.json").write_text(
+            json.dumps(evidence, indent=2), encoding="utf-8")
     (work/"report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     if report["status"]!="STATIC_CLEAR" or not report["native_content_preserved"]:
         raise RuntimeError(f"{profile_id}: layout or native content check failed: {report}")
