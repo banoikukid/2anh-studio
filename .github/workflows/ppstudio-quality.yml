@@ -56,6 +56,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends libreoffice-impress poppler-utils fonts-liberation2 fonts-crosextra-carlito
       - name: Generate and audit three design showcases
         run: python tools/vi/ppstudio_showcase.py --output ppstudio-showcase --preview
+      - name: Generate and audit editable illustration showcase
+        run: python tools/vi/ppstudio_illustration_showcase.py --output ppstudio-showcase --preview
       - name: Publish synthetic visual evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
