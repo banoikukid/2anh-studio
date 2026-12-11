@@ -266,7 +266,7 @@ def native_text(shapes):
             yield shape.text_frame.text
 
 
-def render_preview(pptx, output):
+def render_preview(pptx, output, expected=EXPECTED):
     """Secondary LibreOffice evidence, not native PowerPoint acceptance."""
     soffice, raster = shutil.which("soffice"), shutil.which("pdftoppm")
     extractor = shutil.which("pdftotext")
@@ -285,13 +285,13 @@ def render_preview(pptx, output):
         bbox = tmp / "render-text.html"
         subprocess.run([extractor, "-bbox-layout", str(pdf), str(bbox)],
                        check=True, timeout=120)
-        text_report = audit_rendered_text(bbox, EXPECTED, expected_page_pt=(960, 540))
+        text_report = audit_rendered_text(bbox, expected, expected_page_pt=(960, 540))
         text_report["pdf_sha256"] = hashlib.sha256(pdf.read_bytes()).hexdigest()
         subprocess.run([raster, "-r", "96", "-png", str(pdf), str(output/"slide")],
                        check=True, timeout=120)
     from PIL import Image
     images = sorted(output.glob("slide-*.png"))
-    if len(images) != len(EXPECTED):
+    if len(images) != len(expected):
         raise RuntimeError("Preview count mismatch")
     for image in images:
         with Image.open(image) as im:
@@ -329,14 +329,17 @@ def review_evidence(svg_files, preview_dir, preview_names, pptx_sha256):
     }
 
 
-def build_profile(profile_id, output, preview=False):
+def build_deck(profile_id, output, svg_pages, expected, preview=False):
+    """Shared synthetic-deck QA and export; caller supplies original pages/copy."""
+    if not svg_pages or len(svg_pages) != len(expected):
+        raise ValueError("Showcase source and expected page count mismatch")
     require_skill_integrity()
     work = Path(output) / profile_id
     svg_dir = work / "svg_output"
     svg_dir.mkdir(parents=True, exist_ok=False)
     svg_files = []
     checker = SVGQualityChecker(quick_generate=True)
-    for i, svg in enumerate(pages(profile_id), 1):
+    for i, svg in enumerate(svg_pages, 1):
         path = svg_dir / f"{i:02}_showcase.svg"
         path.write_text(svg, encoding="utf-8")
         result = checker.check_file(str(path), expected_format="ppt169")
@@ -352,16 +355,16 @@ def build_profile(profile_id, output, preview=False):
             pptx_structure="flat", transition=None, animation=None,
             enable_notes=False, verbose=False, workers=1, primary_language="vi-VN"):
         raise RuntimeError("Native PPTX export failed")
-    report = audit_layout(out, len(EXPECTED))
+    report = audit_layout(out, len(expected))
     deck = Presentation(out)
-    report["native_content_preserved"] = len(deck.slides)==len(EXPECTED) and all(
-        tokens(" ".join(native_text(slide.shapes)))==tokens(" ".join(expected))
-        for slide,expected in zip(deck.slides,EXPECTED))
+    report["native_content_preserved"] = len(deck.slides)==len(expected) and all(
+        tokens(" ".join(native_text(slide.shapes)))==tokens(" ".join(expected_copy))
+        for slide, expected_copy in zip(deck.slides, expected))
     report["profile"] = profile_id
     report["preview_engine"] = "libreoffice-secondary" if preview else None
     report["preview_files"] = []
     if preview:
-        report["preview_files"], rendered = render_preview(out, work/"preview")
+        report["preview_files"], rendered = render_preview(out, work/"preview", expected)
         rendered["pptx_sha256"] = report["sha256"]
         report["render_text_audit"] = rendered
         render_report = work/"render-text-audit.json"
@@ -381,6 +384,10 @@ def build_profile(profile_id, output, preview=False):
     if preview and report["render_text_audit"]["status"] != "RENDER_TEXT_CLEAR":
         raise RuntimeError(f"{profile_id}: rendered text needs review: {report['render_text_audit']}")
     return report
+
+
+def build_profile(profile_id, output, preview=False):
+    return build_deck(profile_id, output, pages(profile_id), EXPECTED, preview)
 
 
 def main(argv=None):
