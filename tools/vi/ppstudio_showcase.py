@@ -60,12 +60,17 @@ class Page:
         self.serial = 0
         self.rect(0, 0, 1280, 720, "background")
 
-    def group(self, bounds=None):
+    def group(self, bounds):
+        # The existing SVG checker requires ordinary root modules to declare
+        # their actual root-coordinate layout zones. Never default to canvas.
+        x, y, w, h = bounds
+        if not all(math.isfinite(v) for v in bounds) or (
+                x < 0 or y < 0 or w <= 0 or h <= 0 or
+                x + w > 1280 or y + h > 720):
+            raise ValueError(f"Invalid showcase module bounds: {bounds}")
         self.serial += 1
-        attrs = {"id": f"module-{self.serial:02}"}
-        if bounds:
-            attrs["data-pptx-bounds"] = " ".join(map(str, bounds))
-        return el(self.root, "g", **attrs)
+        return el(self.root, "g", id=f"module-{self.serial:02}",
+                  **{"data-pptx-bounds": " ".join(map(str, bounds))})
 
     def rect(self, x, y, w, h, fill, radius=0, parent=None):
         attrs = dict(x=x, y=y, width=w, height=h, fill=self.p[fill])
@@ -92,7 +97,7 @@ class Page:
             raise ValueError(f"Showcase text does not fit: {text!r}")
         if " ".join(lines) != text:
             raise ValueError("Unexpected change to fixture copy")
-        node = self.group() if parent is None else parent
+        node = self.group((x, y, w, h)) if parent is None else parent
         for i, line in enumerate(lines):
             el(node, "text", x=x, y=y+size+leading*i, fill=self.p[color],
                **{"font-family": family, "font-size": size,
