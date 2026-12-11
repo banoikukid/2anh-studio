@@ -1,0 +1,51 @@
+name: PPStudio focused regression
+
+on:
+  push:
+    branches:
+      - feat/ppstudio-quality-v2
+      - main
+    paths:
+      - 'skills/ppt-master/**'
+      - 'tools/vi/ppstudio*'
+      - '.github/workflows/ppstudio-quality.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'skills/ppt-master/**'
+      - 'tools/vi/ppstudio*'
+      - '.github/workflows/ppstudio-quality.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ppstudio-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  focused-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install focused native export dependencies
+        run: python -m pip install python-pptx Pillow PyYAML XlsxWriter skia-pathops uharfbuzz
+      - name: Verify attribution
+        run: python skills/ppt-master/scripts/attribution_guard.py
+      - name: Authoring text measurement regression
+        run: python -m unittest discover -s skills/ppt-master/scripts/tests -p test_text_measure.py -v
+      - name: PPStudio regression
+        run: python -m unittest discover -s skills/ppt-master/scripts/tests -p 'test_ppstudio_*.py' -v
+      - name: Native export guards
+        run: python -m unittest discover -s skills/ppt-master/scripts/tests -p test_native_export_guards.py -v
