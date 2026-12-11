@@ -58,6 +58,8 @@ jobs:
         run: python tools/vi/ppstudio_showcase.py --output ppstudio-showcase --preview
       - name: Generate and audit editable illustration showcase
         run: python tools/vi/ppstudio_illustration_showcase.py --output ppstudio-showcase --preview
+      - name: Regress reported Vietnamese line wrapping in LibreOffice
+        run: python tools/vi/ppstudio_fixed_lines_probe.py --output ppstudio-showcase/fixed-lines --preview
       - name: Publish synthetic visual evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

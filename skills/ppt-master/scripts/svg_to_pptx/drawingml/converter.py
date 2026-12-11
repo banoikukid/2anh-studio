@@ -42,6 +42,7 @@ from svg_compatibility import normalize_single_child_group_filters
 from .context import (
     TEXT_FLOW_PRESERVE,
     TEXT_FLOW_SPLIT,
+    TEXT_FLOW_FIXED,
     ConvertContext,
     ShapeResult,
     resolve_text_flow,
@@ -2275,7 +2276,7 @@ def convert_svg_to_slide_shapes(
     from ..tspan_flattener import flatten_positional_tspans
     flattened = flatten_positional_tspans(
         tree,
-        merge_paragraphs=text_flow != TEXT_FLOW_SPLIT,
+        merge_paragraphs=text_flow not in {TEXT_FLOW_SPLIT, TEXT_FLOW_FIXED},
         preserve_line_breaks=text_flow == TEXT_FLOW_PRESERVE,
     )
     if flattened:
@@ -2283,7 +2284,7 @@ def convert_svg_to_slide_shapes(
             'action': 'flatten-positional-tspans',
             'text_flow': text_flow,
             # Compatibility field for older trace readers.
-            'merge_paragraphs': text_flow != TEXT_FLOW_SPLIT,
+            'merge_paragraphs': text_flow not in {TEXT_FLOW_SPLIT, TEXT_FLOW_FIXED},
         })
         if verbose:
             print(f'  Lowered positional <tspan> using {text_flow} text flow')

@@ -17,10 +17,13 @@ IDENTITY_MATRIX: AffineMatrix = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 TEXT_FLOW_PRESERVE = 'preserve'
 TEXT_FLOW_REFLOW = 'reflow'
 TEXT_FLOW_SPLIT = 'split'
+# PPStudio quick flat decks: independent, fixed native text line frames.
+TEXT_FLOW_FIXED = 'ppstudio-fixed'
 TEXT_FLOW_MODES = frozenset({
     TEXT_FLOW_PRESERVE,
     TEXT_FLOW_REFLOW,
     TEXT_FLOW_SPLIT,
+    TEXT_FLOW_FIXED,
 })
 
 

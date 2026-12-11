@@ -98,6 +98,7 @@ from ..drawingml.context import (
     TEXT_FLOW_PRESERVE,
     TEXT_FLOW_REFLOW,
     TEXT_FLOW_SPLIT,
+    TEXT_FLOW_FIXED,
 )
 from ..drawingml.theme_fonts import (
     ThemeFontError,
@@ -2047,6 +2048,17 @@ Recorded narration:
             'strict per-line SVG positioning.'
         ),
     )
+    text_flow_group.add_argument(
+        '--ppstudio-fixed-lines',
+        action='store_const',
+        const=TEXT_FLOW_FIXED,
+        dest='text_flow',
+        help=(
+            'PPStudio quick flat export: preserve independent authored text '
+            'lines with fixed editable frames and a Vietnamese Calibri '
+            'compatibility fallback for Georgia. Requires --quick-generate.'
+        ),
+    )
     parser.set_defaults(text_flow=TEXT_FLOW_PRESERVE)
     parser.add_argument(
         '--conversion-trace',
@@ -2239,6 +2251,9 @@ Recorded narration:
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
     legacy_native_objects = '--native-objects' in raw_argv
     args = parser.parse_args(raw_argv)
+    if args.text_flow == TEXT_FLOW_FIXED and not args.quick_generate:
+        print('Error: --ppstudio-fixed-lines requires --quick-generate', file=sys.stderr)
+        return 1
     compatibility_export = args.enable_dangerous_nonconforming_svg_export
     if legacy_native_objects:
         print(

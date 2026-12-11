@@ -8,6 +8,7 @@ import hashlib
 import io
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,7 @@ from resource_paths import (
 from .context import (
     TEXT_FLOW_PRESERVE,
     TEXT_FLOW_SPLIT,
+    TEXT_FLOW_FIXED,
     ConvertContext,
     ShapeResult,
 )
@@ -3113,6 +3115,38 @@ def _build_run_xml(
 </a:r>'''
 
 
+# Distinctive Vietnamese letters, rather than all accented Latin characters.
+_PPSTUDIO_VIETNAMESE = re.compile(r"[\u0102\u0103\u0110\u0111\u0128\u0129\u0168\u0169\u01A0\u01A1\u01AF\u01B0\u1EA0-\u1EF9]")
+
+
+def _ppstudio_fixed_runs(runs, ctx):
+    """Opt-in compatibility profile, NOT a general font repair.
+
+    Source text and authored positions stay intact. Georgia is replaced by
+    Calibri only on ordinary Vietnamese lines, matching the fallback
+    selected for the reported LibreOffice display problem. Explicit native
+    imports, themes and mixed/complex typography are not rewritten.
+    """
+    if ctx.theme_font_spec is not None or len(runs) != 1:
+        return False
+    run = runs[0]
+    text = str(run.get('text', ''))
+    if (not text.strip() or run.get('_line_break') or
+            '_inline_dx' in run or run.get(_INLINE_FORMULA_KEY) is not None or
+            run.get(HYPERLINK_RID_KEY) is not None or
+            text_has_rtl_characters(text) or any(is_cjk_char(c) for c in text) or
+            run.get('baseline_shift') or run.get('letter_spacing') or
+            run.get('text_decoration', 'none') != 'none'):
+        return False
+    if _PPSTUDIO_VIETNAMESE.search(unicodedata.normalize('NFC', text)):
+        if not ctx.primary_language or ctx.primary_language.lower().startswith('vi'):
+            run['text'] = unicodedata.normalize('NFC', text)
+            run['_language_override'] = 'vi-VN'
+            if str(run.get('font_family', '')).strip().casefold() == 'georgia':
+                run['font_family'] = 'Calibri'
+    return True
+
+
 def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     """Convert SVG <text> to DrawingML text shape with multi-run support."""
     raw_x = svg_length_x(elem.get('x'), ctx)
@@ -3201,7 +3235,7 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     # either become <a:br/> (preserve) or join for wrapping (reflow).
     line_height_attr = (
         elem.get('data-paragraph-line-height')
-        if ctx.text_flow != TEXT_FLOW_SPLIT
+        if ctx.text_flow not in {TEXT_FLOW_SPLIT, TEXT_FLOW_FIXED}
         else None
     )
     line_height_px = _f(line_height_attr) if line_height_attr is not None else None
@@ -3281,12 +3315,21 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                 paragraph_bullets.append(bullet)
             paragraph_runs = stripped_paragraphs
 
+    fixed_line = False
     if paragraph_runs is not None:
         runs = [r for line in paragraph_runs for r in line]
     else:
         runs = _build_text_runs(elem, parent_attrs, ctx)
         runs, single_bullet = _extract_text_bullet(runs)
         runs = _coalesce_text_runs(runs, fonts, ctx)
+        if (ctx.text_flow == TEXT_FLOW_FIXED and single_bullet is None
+                and elem.get('data-pptx-frame') is None
+                and elem.get('data-pptx-carrier') is None
+                and elem.get('transform') is None
+                and not reflect_x and not reflect_y):
+            fixed_line = _ppstudio_fixed_runs(runs, ctx)
+            if not fixed_line:
+                raise ValueError('PPStudio fixed-line mode requires ordinary single-line text')
 
     is_placeholder_carrier = (
         (elem.get('data-pptx-carrier') or '').strip().lower() == 'true'
@@ -3357,6 +3400,11 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                     font_size,
                 ),
             )
+    if fixed_line:
+        # The estimator already includes script/font-specific headroom.
+        # Reserve additional horizontal breathing room for renderers that
+        # disregard wrap="none". The authored anchor stays in the same place.
+        text_width += max(12.0, font_size * 0.22)
     padding = _textbox_padding(font_size)
 
     # Adjust position based on text-anchor. This first box follows the visible
@@ -3602,6 +3650,12 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     # Reflow mode keeps the source width fixed as its wrapping constraint.
     # Exact imported frames above and structured placeholder carriers remain
     # fixed regardless of text-flow mode.
+    elif fixed_line:
+        body_pr_xml = (
+            f'<a:bodyPr wrap="none" lIns="{px_to_emu(padding)}" '
+            f'tIns="0" rIns="{px_to_emu(padding)}" bIns="0" '
+            'anchor="t" anchorCtr="0">\n<a:noAutofit/>\n</a:bodyPr>'
+        )
     elif paragraph_runs is not None:
         paragraph_wrap = (
             'none' if ctx.text_flow == TEXT_FLOW_PRESERVE else 'square'
