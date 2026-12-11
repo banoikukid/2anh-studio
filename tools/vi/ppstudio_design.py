@@ -12,6 +12,8 @@ import json
 import re
 from pathlib import Path
 
+from ppstudio_illustrations import catalog as illustration_catalog
+
 ROOT = Path(__file__).resolve().parents[2]
 SKILL = ROOT / "skills" / "ppt-master"
 SCHEMA = "ppstudio.design-profile.v1"
@@ -132,6 +134,26 @@ def catalog() -> dict:
     }
 
 
+def illustration_guidance() -> dict:
+    result = illustration_catalog()
+    result["composition"] = (
+        "Treat an illustration as a semantic focal point or supporting element. "
+        "For a hero image, reserve roughly one third to one half of the slide, "
+        "keep a separate text zone, and use organic silhouettes or curved paths "
+        "when they match the subject. Do not add a motif to every slide. "
+        "For nature or educational editorial pages, consider warm paper, serif "
+        "headlines, restrained green tones and a single large organic vector."
+    )
+    result["integration"] = (
+        "Motif ids are local library references, not SVG tags. A trusted caller "
+        "may materialize a motif using ppstudio_illustrations.illustration with "
+        "a reserved module and approved palette; otherwise author supported "
+        "native paths directly. Never invent an external asset or relax the "
+        "caller's sanitizer."
+    )
+    return result
+
+
 def contract(profile_id: str = DEFAULT) -> dict:
     if profile_id not in PROFILES:
         raise ValueError(f"Unknown design profile: {profile_id}")
@@ -152,7 +174,8 @@ def contract(profile_id: str = DEFAULT) -> dict:
     result.update(schema=SCHEMA, id=profile_id, canvas=[1280, 720],
                   references=refs, reference_guidance=guidance,
                   authoring_rules=list(COMMON),
-                  mode="flat-svg-guidance", visual_acceptance=False)
+                  mode="flat-svg-guidance", visual_acceptance=False,
+                  illustration=illustration_guidance())
     return result
 
 
